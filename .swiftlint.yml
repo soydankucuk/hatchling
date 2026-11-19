@@ -1,0 +1,23 @@
+included:
+  - ios
+excluded:
+  - ios/Tests
+disabled_rules:
+  - todo
+opt_in_rules:
+  - force_unwrapping
+  - empty_count
+  - unused_import
+custom_rules:
+  no_print:
+    name: "No print"
+    regex: '\bprint\('
+    message: "Use os.Logger instead of print."
+    severity: error
+force_try: error
+line_length:
+  warning: 140
+  error: 200
+file_length:
+  warning: 300
+  error: 400

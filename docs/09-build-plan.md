@@ -12,11 +12,11 @@
 
 ## M0 — Bootstrap
 **Docs:** 01, 10. 
-- [ ] `git init`; `.gitignore`; `README.md` (setup steps for macOS dev: prerequisites, `xcodegen`, `supabase start`, running tests, env files).
-- [ ] Create folder layout from 01 §2 (empty placeholders with `.gitkeep`).
-- [ ] `project.yml` from 01 §4 (+ widget target sources include `ios/DesignSystem/Creature`); `ios/Config/*.xcconfig` + example; `.env.example`; `.swiftlint.yml`; `.swift-format`.
-- [ ] `scripts/check-secrets.sh`, `scripts/bootstrap.sh` (installs brew deps if on macOS: xcodegen, swiftlint, supabase/tap/supabase, deno).
-- [ ] Copy `supabase/` from this package unchanged; `docs/assets/GoalTemplates.json` → `ios/Resources/GoalTemplates.json`.
+- [x] `git init`; `.gitignore`; `README.md` (setup steps for macOS dev: prerequisites, `xcodegen`, `supabase start`, running tests, env files).
+- [x] Create folder layout from 01 §2 (empty placeholders with `.gitkeep`).
+- [x] `project.yml` from 01 §4 (+ widget target sources include `ios/DesignSystem/Creature`); `ios/Config/*.xcconfig` + example; `.env.example`; `.swiftlint.yml`; `.swift-format`.
+- [x] `scripts/check-secrets.sh`, `scripts/bootstrap.sh` (installs brew deps if on macOS: xcodegen, swiftlint, supabase/tap/supabase, deno).
+- [x] Copy `supabase/` from this package unchanged; `docs/assets/GoalTemplates.json` → `ios/Resources/GoalTemplates.json`.
 - [ ] `docs/DECISIONS.md` created (format: date · decision · why).
 **Accept:** `xcodegen generate` succeeds (macOS); `supabase start` + `supabase db reset` applies the two provided migrations with no errors (Docker needed); repo has no secrets.
 

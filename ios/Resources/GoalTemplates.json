@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "templates": [
+    { "key": "shared_call",      "kind": "shared",   "emoji": "📞", "title": "10-minute call",                         "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "shared_goodnight", "kind": "shared",   "emoji": "🌙", "title": "Say good night",                         "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "shared_walk",      "kind": "shared",   "emoji": "🚶", "title": "Walk at the same time",                  "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "shared_photo",     "kind": "shared",   "emoji": "📷", "title": "Share a photo of your day",              "verification": "proof", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "shared_meal",      "kind": "shared",   "emoji": "🍝", "title": "Eat the same meal",                      "verification": "proof", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "shared_thanks",    "kind": "shared",   "emoji": "💛", "title": "Share one thing you appreciated",        "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "shared_plan",      "kind": "shared",   "emoji": "✈️", "title": "Plan something for our next visit",      "verification": "honor", "suggestedDays": [7] },
+    { "key": "personal_water",   "kind": "personal", "emoji": "💧", "title": "Drink 8 glasses of water",               "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "personal_walk",    "kind": "personal", "emoji": "🚶", "title": "Walk 20 minutes",                        "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "personal_workout", "kind": "personal", "emoji": "💪", "title": "Workout",                                "verification": "proof", "suggestedDays": [1,2,3,4,5] },
+    { "key": "personal_read",    "kind": "personal", "emoji": "📖", "title": "Read 10 pages",                          "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "personal_sleep",   "kind": "personal", "emoji": "😴", "title": "In bed by 11 pm",                        "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "personal_calm",    "kind": "personal", "emoji": "🧘", "title": "5 minutes of calm",                      "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "personal_tidy",    "kind": "personal", "emoji": "🧹", "title": "Tidy up for 10 minutes",                 "verification": "proof", "suggestedDays": [1,2,3,4,5,6,7] },
+    { "key": "personal_study",   "kind": "personal", "emoji": "📚", "title": "Study session",                          "verification": "honor", "suggestedDays": [1,2,3,4,5] },
+    { "key": "personal_phone",   "kind": "personal", "emoji": "📵", "title": "No phone for the first 30 minutes",      "verification": "honor", "suggestedDays": [1,2,3,4,5,6,7] }
+  ]
+}
