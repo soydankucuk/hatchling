@@ -86,7 +86,8 @@ select is((select count(*)::int from public.goal_checkins where goal_id = curren
 
 -- reorder: caller's order wins, ids from other couples are ignored
 select set_config('t.ids', (select array_to_string(array_agg(id order by position desc), ',') from public.goals
-                            where archived_at is null and couple_id = public.member_couple_id(tests.uid('a'))), true);
+                            where archived_at is null and couple_id = public.member_couple_id(tests.uid('a'))
+                              and (kind = 'shared' or owner_id = tests.uid('a'))), true);
 select tests.act_as(tests.uid('o'));
 select public.create_goal('shared', 'other couple goal');
 select tests.reset_role();
@@ -95,7 +96,8 @@ select tests.act_as(tests.uid('a'));
 select public.reorder_goals(string_to_array(current_setting('t.ids') || ',' || current_setting('t.other_goal'), ',')::uuid[]);
 select tests.reset_role();
 select is((select array_to_string(array_agg(id order by position), ',') from public.goals
-           where archived_at is null and couple_id = public.member_couple_id(tests.uid('a'))),
+           where archived_at is null and couple_id = public.member_couple_id(tests.uid('a'))
+             and (kind = 'shared' or owner_id = tests.uid('a'))),
           (select string_agg(x, ',') from unnest(string_to_array(current_setting('t.ids'), ',')) x),
           'reorder_goals follows the given order');
 select is((select position from public.goals where id = current_setting('t.other_goal')::uuid), 0,

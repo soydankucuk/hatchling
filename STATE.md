@@ -15,6 +15,8 @@ Updated: 2026-11-20 · Branch: m2-core-functions · Last commit: 2c-2 migration 
 
 - Aşama 2c-2 bitti (dal m2-core-functions): migration 20260101000300_functions_game_rest.sql (send_nudge, mark_nudges_read, use_cover_token, pause_couple, resume_couple, archive_couple, get_home_state, get_memory, get_memory_for_couple, list_past_couples). Testler: 16–20 numaralı 5 dosya + sim_30_days.sql (T-GR-004/016 dahil). Doğrulama: db reset OK, supabase test db 22 dosya / 504 test PASS, check-secrets clean. Umut/altan henüz bakmadı.
 
+- altan inceleme düzeltmeleri bitti (dal m2-core-functions): migration 20260101000310_review_fixes.sql (submit_checkin kapanmış günde ERR_LATE_WINDOW_CLOSED, accept_invite kilit sırası çift->davet, reorder_goals kişisel hedef filtresi), test 21_review_fixes (8 test), 09_goals testi güncellendi. Doğrulama: db reset OK, supabase test db 23 dosya / 512 test PASS, check-secrets clean. Umut henüz bakmadı.
+
 ## In progress
 - Yok. Dal m2-core-functions, main'e birleştirilmedi.
 
