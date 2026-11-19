@@ -1,0 +1,12 @@
+# generated / local
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+.build/
+.env
+ios/Config/Secrets.xcconfig
+*.p8
+*.pem
+supabase/.branches/
+supabase/.temp/
+.DS_Store
