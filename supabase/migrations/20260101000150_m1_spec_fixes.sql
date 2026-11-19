@@ -256,3 +256,106 @@ end;
 $$;
 revoke all on function public.claim_push_batch(int, int) from public, anon, authenticated;
 grant execute on function public.claim_push_batch(int, int) to service_role;
+
+-- ---------------------------------------------------------------------
+-- Step 6: proof photo storage helpers, policies, indexes  (items 2, 3, E2)
+-- Path: {couple_id}/{user_id}/{checkin_id}.jpg. Helpers never raise on a
+-- malformed path (they return false), so the policies cannot error.
+-- No UPDATE policy on purpose: the client uploads with upsert=false and
+-- treats 409 as success.
+-- ---------------------------------------------------------------------
+create or replace function public.can_view_proof(p_name text)
+returns boolean
+language plpgsql stable security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_couple uuid;
+  v_owner  uuid;
+begin
+  if p_name is null or p_name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$' then
+    return false;
+  end if;
+  v_couple := split_part(p_name, '/', 1)::uuid;
+  v_owner  := split_part(p_name, '/', 2)::uuid;
+  if v_owner = auth.uid() then
+    return true;
+  end if;
+  return exists (
+    select 1 from public.goal_checkins g
+    where g.proof_path = p_name
+      and g.couple_id = v_couple
+      and public.can_view_since(g.couple_id, g.created_at)
+  );
+end;
+$$;
+
+create or replace function public.can_insert_proof(p_name text)
+returns boolean
+language plpgsql stable security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_couple uuid;
+begin
+  if p_name is null or p_name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$' then
+    return false;
+  end if;
+  if split_part(p_name, '/', 2) <> auth.uid()::text then
+    return false;
+  end if;
+  v_couple := split_part(p_name, '/', 1)::uuid;
+  return exists (
+    select 1
+    from public.couple_members m
+    join public.couples c on c.id = m.couple_id
+    where m.couple_id = v_couple and m.user_id = auth.uid()
+      and m.left_at is null and c.status <> 'archived'
+  );
+end;
+$$;
+
+create or replace function public.can_delete_proof(p_name text)
+returns boolean
+language plpgsql stable security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if p_name is null or p_name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$' then
+    return false;
+  end if;
+  if split_part(p_name, '/', 2) <> auth.uid()::text then
+    return false;
+  end if;
+  -- a photo attached to a check-in is shared history: it cannot be deleted
+  return not exists (select 1 from public.goal_checkins g where g.proof_path = p_name);
+end;
+$$;
+
+revoke all on function public.can_view_proof(text)   from public, anon, authenticated;
+revoke all on function public.can_insert_proof(text) from public, anon, authenticated;
+revoke all on function public.can_delete_proof(text) from public, anon, authenticated;
+grant execute on function public.can_view_proof(text)   to authenticated;
+grant execute on function public.can_insert_proof(text) to authenticated;
+grant execute on function public.can_delete_proof(text) to authenticated;
+
+drop policy if exists proofs_insert_own    on storage.objects;
+drop policy if exists proofs_select_members on storage.objects;
+drop policy if exists proofs_delete_own    on storage.objects;
+
+create policy proofs_insert_own on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'proofs' and public.can_insert_proof(name));
+
+create policy proofs_select_members on storage.objects
+  for select to authenticated
+  using (bucket_id = 'proofs' and public.can_view_proof(name));
+
+create policy proofs_delete_own on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'proofs' and public.can_delete_proof(name));
+
+create index if not exists goal_checkins_proof_path_idx
+  on public.goal_checkins (proof_path) where proof_path is not null;
+create index if not exists goal_checkins_couple_created_idx
+  on public.goal_checkins (couple_id, created_at);
