@@ -158,3 +158,39 @@ end;
 $$;
 revoke all on function public.prepare_account_deletion(uuid) from public, anon, authenticated;
 grant execute on function public.prepare_account_deletion(uuid) to service_role;
+
+-- ---------------------------------------------------------------------
+-- Step 4: time defaults via app_now(), cover tokens and invite TTL from config
+-- (items 11, 12)
+-- ---------------------------------------------------------------------
+-- Every plain "default now()" column in public becomes "default app_now()".
+do $$
+declare r record;
+begin
+  for r in
+    select c.table_name, c.column_name
+    from information_schema.columns c
+    join information_schema.tables t
+      on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
+    where c.table_schema = 'public' and c.column_default = 'now()'
+  loop
+    execute format('alter table public.%I alter column %I set default public.app_now()',
+                   r.table_name, r.column_name);
+  end loop;
+end
+$$;
+
+-- GR-033: token month is the UTC month.
+alter table public.couple_members
+  alter column cover_tokens_reset_on
+  set default (date_trunc('month', public.app_now() at time zone 'UTC')::date);
+
+-- Cover tokens come from app_config.game_rules.cover_tokens_per_month; the
+-- writer functions must set them explicitly (no default, NOT NULL stays).
+alter table public.couple_members drop constraint if exists couple_members_cover_tokens_check;
+alter table public.couple_members add constraint couple_members_cover_tokens_check check (cover_tokens >= 0);
+alter table public.couple_members alter column cover_tokens drop default;
+
+-- Invite lifetime comes from app_config.game_rules.invite.ttl_days.
+alter table public.invites alter column expires_at
+  set default (public.app_now() + make_interval(days => (public.game_rules() -> 'invite' ->> 'ttl_days')::int));
