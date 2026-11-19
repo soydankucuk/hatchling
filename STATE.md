@@ -1,5 +1,5 @@
 # STATE — Hatchling
-Updated: 2026-11-19 · Branch: m2-core-functions · Last commit: 2c-1 migration (bkz. git log)
+Updated: 2026-11-20 · Branch: m2-core-functions · Last commit: 2c-2 migration (bkz. git log)
 
 ## Objective
 Çiftler/yakın arkadaşlar için iPhone uygulaması (birlikte yaratık büyütme). Spec: docs/00–11, CLAUDE.md, supabase/migrations. Plan: ceo 16 aşama (~30–40 oturum). Sıradaki: Aşama 2c (oyun çekirdeği, 0200 devamı).
@@ -13,16 +13,16 @@ Updated: 2026-11-19 · Branch: m2-core-functions · Last commit: 2c-1 migration 
 
 - Aşama 2c-1 bitti (dal m2-core-functions): migration 20260101000250_functions_game_core.sql (enqueue_push, recompute_streak, apply_stage_logic, submit_checkin, accept_invite'a partner_joined push). Sinan şartları (proof_path tam yol + storage kontrolü, verification eşitliği) uygulandı. Testler: 00_helpers'a make_couple/make_goal, 11–15 numaralı yeni 5 dosya. Doğrulama: db reset OK, supabase test db 16 dosya / 316 test PASS, check-secrets clean. Umut/altan henüz bakmadı.
 
+- Aşama 2c-2 bitti (dal m2-core-functions): migration 20260101000300_functions_game_rest.sql (send_nudge, mark_nudges_read, use_cover_token, pause_couple, resume_couple, archive_couple, get_home_state, get_memory, get_memory_for_couple, list_past_couples). Testler: 16–20 numaralı 5 dosya + sim_30_days.sql (T-GR-004/016 dahil). Doğrulama: db reset OK, supabase test db 22 dosya / 504 test PASS, check-secrets clean. Umut/altan henüz bakmadı.
+
 ## In progress
 - Yok. Dal m2-core-functions, main'e birleştirilmedi.
 
 ## Next action (resume here)
-1. Aşama 2c-2 (yeni migration, örn. 0260): send_nudge, mark_nudges_read, use_cover_token (wake_creature + recompute_streak çağırır), pause_couple/resume_couple (resume: couple_pauses.ends_on kısalt + paused_until temizle), archive_couple (push_outbox sil), get_home_state, get_memory, get_memory_for_couple, list_past_couples.
-2. Testler 2c-2: T-GR-016 (nudge), K3–K5, archive_couple push silme, sim_30_days.sql.
-3. Sonra 0300: process_day_closures, enqueue_morning_reminders, refresh_cover_tokens, cron; T-GR-003/004/005/008.
-4. Edge Function'da MUTLAKA (DECISIONS "Sinan"): delete-account p_uid JWT'den, fotoğraflar silinir; gönderim kira süresi aşılınca sent_at işaretlemesin.
-5. Umut (verifier) + altan (code-reviewer) 2a–2c'yi birlikte doğrulasın; sonra m2'yi main'e birleştir, push et.
-6. Sözleşme notu: accept_invite/peek_invite geçersiz kodda {"error":"ERR_INVITE_INVALID"} döner. submit_checkin cevabına bonus_xp ve replayed eklendi (DECISIONS M2c-1).
+1. Aşama 2c-3 (yeni migration 20260101000350): process_day_closures, enqueue_morning_reminders, refresh_cover_tokens, cron işleri; T-GR-003/005/008 testleri; sim_30_days.sql içindeki "processor stand-in" satırlarını gerçek işlemciyle değiştir.
+2. Edge Function'da MUTLAKA (DECISIONS "Sinan"): delete-account p_uid JWT'den, fotoğraflar silinir; gönderim kira süresi aşılınca sent_at işaretlemesin.
+3. Umut (verifier) + altan (code-reviewer) 2a–2c'yi birlikte doğrulasın; sonra m2'yi main'e birleştir, push et.
+4. Sözleşme notları: accept_invite/peek_invite geçersiz kodda {"error":"ERR_INVITE_INVALID"} döner. submit_checkin cevabında bonus_xp ve replayed var. get_home_state couple'sız kullanıcıda hata vermez (blokları null). Memory cursor created_at'tır, sayfa aynı zamanlı satırları bölmez (DECISIONS M2c-2).
 
 ## Blockers / approvals needed
 - Opus yalnızca Barış (Aşama 1, bitti) ve Sinan (5b) için onaylı; yenisi için sor.
