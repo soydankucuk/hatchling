@@ -74,6 +74,51 @@ returns void
 language sql
 as $$ select set_config('app.now_override', '', true); $$;
 
+-- Game fixtures (2c): a couple with members, creature and optional goals, written directly
+-- (superuser) so game tests do not depend on create_couple/accept_invite.
+--   tests.make_couple(label_a, label_b, tz_a, tz_b)  active couple (label_b null -> pending, one member)
+--   tests.make_goal(couple, kind, owner, verification, days)  goal id
+create or replace function tests.make_couple(
+  p_label_a text, p_label_b text default null, p_tz_a text default 'UTC', p_tz_b text default 'UTC')
+returns uuid
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_a uuid := tests.make_user(p_tz_a, p_label_a);
+  v_b uuid;
+  v_c uuid := gen_random_uuid();
+begin
+  insert into public.couples (id, status, created_by, activated_at)
+  values (v_c, case when p_label_b is null then 'pending' else 'active' end::public.couple_status, v_a,
+          case when p_label_b is null then null else public.app_now() end);
+  insert into public.couple_members (couple_id, user_id, role, cover_tokens) values (v_c, v_a, 'owner', 2);
+  insert into public.creatures (couple_id) values (v_c);
+  if p_label_b is not null then
+    v_b := tests.make_user(p_tz_b, p_label_b);
+    insert into public.couple_members (couple_id, user_id, role, cover_tokens) values (v_c, v_b, 'partner', 2);
+  end if;
+  return v_c;
+end;
+$$;
+
+create or replace function tests.make_goal(
+  p_couple uuid, p_kind public.goal_kind default 'shared', p_owner uuid default null,
+  p_verification public.verification_kind default 'honor',
+  p_days smallint[] default '{1,2,3,4,5,6,7}')
+returns uuid
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_id uuid := gen_random_uuid();
+begin
+  insert into public.goals (id, couple_id, kind, owner_id, title, verification, days_of_week)
+  values (v_id, p_couple, p_kind, case when p_kind = 'personal' then p_owner end, 'g', p_verification, p_days);
+  return v_id;
+end;
+$$;
+
 grant execute on all functions in schema tests to anon, authenticated;
 
 begin;

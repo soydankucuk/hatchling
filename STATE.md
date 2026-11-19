@@ -1,5 +1,5 @@
 # STATE — Hatchling
-Updated: 2026-11-19 · Branch: m2-core-functions · Last commit: 804abc6 (+ bu STATE.md)
+Updated: 2026-11-19 · Branch: m2-core-functions · Last commit: 2c-1 migration (bkz. git log)
 
 ## Objective
 Çiftler/yakın arkadaşlar için iPhone uygulaması (birlikte yaratık büyütme). Spec: docs/00–11, CLAUDE.md, supabase/migrations. Plan: ceo 16 aşama (~30–40 oturum). Sıradaki: Aşama 2c (oyun çekirdeği, 0200 devamı).
@@ -11,16 +11,18 @@ Updated: 2026-11-19 · Branch: m2-core-functions · Last commit: 804abc6 (+ bu S
 - Main'e birleştirildi (m0+m1) ve GitHub'a gönderildi: github.com/soydankucuk/hatchling (private). Soydan: bu repoya push için tekrar sorma.
 - Aşama 2a+2b bitti (dal m2-core-functions, GitHub'da): supabase/tests/00_helpers.test.sql + migration 20260101000200_functions_core.sql (create_couple, regenerate_invite, peek_invite, accept_invite, create_goal, update_goal, archive_goal, reorder_goals, rename_creature, update_timezone, user_has_plus, couple_has_plus). Doğrulama: db reset OK, supabase test db 11 dosya / 171 test PASS, check-secrets clean. Umut/altan henüz bakmadı (2c sonunda toplu).
 
+- Aşama 2c-1 bitti (dal m2-core-functions): migration 20260101000250_functions_game_core.sql (enqueue_push, recompute_streak, apply_stage_logic, submit_checkin, accept_invite'a partner_joined push). Sinan şartları (proof_path tam yol + storage kontrolü, verification eşitliği) uygulandı. Testler: 00_helpers'a make_couple/make_goal, 11–15 numaralı yeni 5 dosya. Doğrulama: db reset OK, supabase test db 16 dosya / 316 test PASS, check-secrets clean. Umut/altan henüz bakmadı.
+
 ## In progress
 - Yok. Dal m2-core-functions, main'e birleştirilmedi.
 
 ## Next action (resume here)
-1. Aşama 2c: oyun çekirdeği (0200 devamı ya da 0250): submit_checkin, recompute_streak, apply_stage_logic, enqueue_push, send_nudge, mark_nudges_read, use_cover_token, pause_couple, resume_couple, archive_couple, get_home_state, get_memory, get_memory_for_couple, list_past_couples. Önce docs/03, 05 §1.9–2 oku, kısa plan sun.
-2. MUTLAKA (DECISIONS "Sinan"): submit_checkin proof_path = couple/caller/checkin_id.jpg şartı + test; (Edge Function'da) delete-account p_uid JWT'den, fotoğraf dosyaları silinir; gönderim kira süresi aşılınca sent_at işaretlemesin.
-3. Testler: T-GR-001…020 (03 §10), has_function(apply_stage_logic), archive_couple push silme, K3–K5, partner_joined push (enqueue_push gelince accept_invite'a ekle), sim_30_days.sql.
-4. Sonra: Umut (verifier) + altan (code-reviewer) 2a–2c'yi birlikte doğrulasın; sonra m2'yi main'e birleştir, push et.
-5. Sözleşme notu: accept_invite/peek_invite geçersiz kodda hata fırlatmaz, {"error":"ERR_INVITE_INVALID"} döner (iOS M4/M5'te `error` anahtarına bak).
-6. ceo raporu madde 7, 8, 14–17 repoda yok: 2c yazılırken docs boşlukları DECISIONS'a işlenir.
+1. Aşama 2c-2 (yeni migration, örn. 0260): send_nudge, mark_nudges_read, use_cover_token (wake_creature + recompute_streak çağırır), pause_couple/resume_couple (resume: couple_pauses.ends_on kısalt + paused_until temizle), archive_couple (push_outbox sil), get_home_state, get_memory, get_memory_for_couple, list_past_couples.
+2. Testler 2c-2: T-GR-016 (nudge), K3–K5, archive_couple push silme, sim_30_days.sql.
+3. Sonra 0300: process_day_closures, enqueue_morning_reminders, refresh_cover_tokens, cron; T-GR-003/004/005/008.
+4. Edge Function'da MUTLAKA (DECISIONS "Sinan"): delete-account p_uid JWT'den, fotoğraflar silinir; gönderim kira süresi aşılınca sent_at işaretlemesin.
+5. Umut (verifier) + altan (code-reviewer) 2a–2c'yi birlikte doğrulasın; sonra m2'yi main'e birleştir, push et.
+6. Sözleşme notu: accept_invite/peek_invite geçersiz kodda {"error":"ERR_INVITE_INVALID"} döner. submit_checkin cevabına bonus_xp ve replayed eklendi (DECISIONS M2c-1).
 
 ## Blockers / approvals needed
 - Opus yalnızca Barış (Aşama 1, bitti) ve Sinan (5b) için onaylı; yenisi için sor.
