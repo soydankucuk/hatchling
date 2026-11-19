@@ -194,3 +194,65 @@ alter table public.couple_members alter column cover_tokens drop default;
 -- Invite lifetime comes from app_config.game_rules.invite.ttl_days.
 alter table public.invites alter column expires_at
   set default (public.app_now() + make_interval(days => (public.game_rules() -> 'invite' ->> 'ttl_days')::int));
+
+-- ---------------------------------------------------------------------
+-- Step 5: push_outbox couple_id, lease column, claim_push_batch  (items 4, 5)
+-- ---------------------------------------------------------------------
+alter table public.push_outbox
+  add column if not exists couple_id uuid references public.couples (id) on delete cascade,
+  add column if not exists claimed_until timestamptz;
+create index if not exists push_outbox_couple_pending_idx
+  on public.push_outbox (couple_id) where sent_at is null;
+
+-- Lease-based claim for the send-push Edge Function (service role only).
+-- PostgREST cannot hold row locks across calls, so rows are leased instead.
+-- Lease must be longer than the cron interval (60 s).
+create or replace function public.claim_push_batch(p_limit int default 100, p_lease_seconds int default 120)
+returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_now timestamptz := public.app_now();
+  v_result jsonb;
+begin
+  if p_limit is null or p_limit < 1 or p_limit > 500 then
+    raise exception 'ERR_INVALID_INPUT' using errcode = 'P0001';
+  end if;
+  if p_lease_seconds is null or p_lease_seconds < 1 then
+    raise exception 'ERR_INVALID_INPUT' using errcode = 'P0001';
+  end if;
+
+  with picked as (
+    select o.id
+    from public.push_outbox o
+    where o.sent_at is null
+      and o.attempts < 5
+      and o.send_after <= v_now
+      and (o.claimed_until is null or o.claimed_until < v_now)
+    order by o.id
+    limit p_limit
+    for update skip locked
+  ), claimed as (
+    update public.push_outbox o
+       set attempts = o.attempts + 1,
+           claimed_until = v_now + make_interval(secs => p_lease_seconds)
+      from picked
+     where o.id = picked.id
+    returning o.*
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', c.id, 'user_id', c.user_id, 'type', c.type, 'engagement', c.engagement,
+           'title', c.title, 'body', c.body, 'payload', c.payload,
+           'collapse_id', c.collapse_id, 'local_day', c.local_day, 'attempts', c.attempts,
+           'tokens', (select coalesce(jsonb_agg(jsonb_build_object('token', d.token, 'environment', d.environment)), '[]'::jsonb)
+                      from public.device_tokens d where d.user_id = c.user_id)
+         ) order by c.id), '[]'::jsonb)
+    into v_result
+  from claimed c;
+
+  return v_result;
+end;
+$$;
+revoke all on function public.claim_push_batch(int, int) from public, anon, authenticated;
+grant execute on function public.claim_push_batch(int, int) to service_role;
