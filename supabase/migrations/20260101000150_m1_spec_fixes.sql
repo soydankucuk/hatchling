@@ -69,3 +69,26 @@ end;
 $$;
 revoke all on function public.day_window(uuid, date) from public, anon, authenticated;
 grant execute on function public.day_window(uuid, date) to service_role;
+
+-- ---------------------------------------------------------------------
+-- Step 2: search_path and function privileges  (item 10, E1)
+-- Rule: every RPC = revoke all from public, anon, authenticated + grant
+-- execute to authenticated. Every internal function = same revoke, grant to
+-- service_role only when needed.
+-- ---------------------------------------------------------------------
+alter function public.is_couple_member(uuid)         set search_path = public, pg_temp;
+alter function public.can_view_since(uuid, timestamptz) set search_path = public, pg_temp;
+alter function public.shares_couple_with(uuid)       set search_path = public, pg_temp;
+alter function public.handle_new_user()              set search_path = public, pg_temp;
+
+-- New functions get no execute rights for PUBLIC / anon / authenticated.
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+
+revoke all on function public.is_couple_member(uuid)            from public, anon;
+revoke all on function public.can_view_since(uuid, timestamptz) from public, anon;
+revoke all on function public.shares_couple_with(uuid)          from public, anon;
+revoke all on function public.handle_new_user()                 from public, anon, authenticated;
+grant execute on function public.is_couple_member(uuid)            to authenticated;
+grant execute on function public.can_view_since(uuid, timestamptz) to authenticated;
+grant execute on function public.shares_couple_with(uuid)          to authenticated;
