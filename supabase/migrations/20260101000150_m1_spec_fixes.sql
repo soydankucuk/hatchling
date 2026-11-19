@@ -92,3 +92,69 @@ revoke all on function public.handle_new_user()                 from public, ano
 grant execute on function public.is_couple_member(uuid)            to authenticated;
 grant execute on function public.can_view_since(uuid, timestamptz) to authenticated;
 grant execute on function public.shares_couple_with(uuid)          to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Step 3: account deletion leaves history behind  (item 1)
+-- "created_by"-style references become nullable, ON DELETE SET NULL.
+-- ---------------------------------------------------------------------
+alter table public.couples      alter column created_by drop not null;
+alter table public.invites      alter column created_by drop not null;
+alter table public.couple_pauses alter column created_by drop not null;
+
+alter table public.couples drop constraint if exists couples_created_by_fkey;
+alter table public.couples add constraint couples_created_by_fkey
+  foreign key (created_by) references public.profiles (id) on delete set null;
+
+alter table public.invites drop constraint if exists invites_created_by_fkey;
+alter table public.invites add constraint invites_created_by_fkey
+  foreign key (created_by) references public.profiles (id) on delete set null;
+alter table public.invites drop constraint if exists invites_accepted_by_fkey;
+alter table public.invites add constraint invites_accepted_by_fkey
+  foreign key (accepted_by) references public.profiles (id) on delete set null;
+
+alter table public.couple_pauses drop constraint if exists couple_pauses_created_by_fkey;
+alter table public.couple_pauses add constraint couple_pauses_created_by_fkey
+  foreign key (created_by) references public.profiles (id) on delete set null;
+
+alter table public.couple_days drop constraint if exists couple_days_covered_by_fkey;
+alter table public.couple_days add constraint couple_days_covered_by_fkey
+  foreign key (covered_by) references public.profiles (id) on delete set null;
+
+-- Called by the delete-account Edge Function (service role) before deleteUser.
+-- Idempotent. A couple that keeps another member goes solo; a couple left
+-- without anyone (pending, or solo whose last member leaves) is archived.
+create or replace function public.prepare_account_deletion(p_uid uuid)
+returns void
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_now timestamptz := public.app_now();
+begin
+  -- couples where p_uid is an open member and nobody else is: archive
+  update public.couples c
+     set status = 'archived', archived_at = coalesce(c.archived_at, v_now)
+   where c.status <> 'archived'
+     and exists (select 1 from public.couple_members m
+                 where m.couple_id = c.id and m.user_id = p_uid and m.left_at is null)
+     and not exists (select 1 from public.couple_members m
+                     where m.couple_id = c.id and m.user_id <> p_uid and m.left_at is null);
+
+  -- active couples with a remaining partner: solo
+  update public.couples c
+     set status = 'solo'
+   where c.status = 'active'
+     and exists (select 1 from public.couple_members m
+                 where m.couple_id = c.id and m.user_id = p_uid and m.left_at is null);
+
+  -- unused invites made by the user stop working
+  update public.invites
+     set expires_at = least(expires_at, v_now)
+   where created_by = p_uid and accepted_at is null;
+
+  -- unsent pushes to the user are pointless
+  delete from public.push_outbox where user_id = p_uid and sent_at is null;
+end;
+$$;
+revoke all on function public.prepare_account_deletion(uuid) from public, anon, authenticated;
+grant execute on function public.prepare_account_deletion(uuid) to service_role;
