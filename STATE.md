@@ -1,8 +1,8 @@
 # STATE — Hatchling
-Updated: 2026-11-20 · Branch: m2-core-functions · Last commit: 2c-2 migration (bkz. git log)
+Updated: 2026-11-20 (oturum sonu, handoff) · Branch: m2-core-functions · Last commit: c4f525b + bu STATE.md
 
 ## Objective
-Çiftler/yakın arkadaşlar için iPhone uygulaması (birlikte yaratık büyütme). Spec: docs/00–11, CLAUDE.md, supabase/migrations. Plan: ceo 16 aşama (~30–40 oturum). Sıradaki: Aşama 2c (oyun çekirdeği, 0200 devamı).
+Çiftler/yakın arkadaşlar için iPhone uygulaması (birlikte yaratık büyütme). Spec: docs/00–11, CLAUDE.md, supabase/migrations. Plan: ceo 16 aşama (~30–40 oturum). Sıradaki: Aşama 2c-3 (günü kapatan işlemci).
 
 ## Done (with evidence)
 - Aşama 0 (M0 iskelet): xcodegen, supabase db reset, check-secrets temiz.
@@ -17,13 +17,17 @@ Updated: 2026-11-20 · Branch: m2-core-functions · Last commit: 2c-2 migration 
 
 - altan inceleme düzeltmeleri bitti (dal m2-core-functions): migration 20260101000310_review_fixes.sql (submit_checkin kapanmış günde ERR_LATE_WINDOW_CLOSED, accept_invite kilit sırası çift->davet, reorder_goals kişisel hedef filtresi), test 21_review_fixes (8 test), 09_goals testi güncellendi. Doğrulama: db reset OK, supabase test db 23 dosya / 512 test PASS, check-secrets clean. Umut henüz bakmadı.
 
+- Doğrulama: Umut 2a–2c'yi bağımsız doğruladı (GEÇTİ, 22 dosya/504 test; yetki sorgusu: RPC'ler anon kapalı, authenticated açık; iç fonksiyonlar ikisine de kapalı). altan inceledi, 4 bulgudan 3'ü düzeltildi (0310), 4.sü (dürtme limit paylaşımı) şartnameden gelen bilinen davranış, DECISIONS'ta. Düzeltmeler sonrası Umut'a YENİDEN baktırılmadı; Claude ben (ana oturum) 512 testi kendim çalıştırıp PASS gördüm.
+
 ## In progress
 - Yok. Dal m2-core-functions, main'e birleştirilmedi.
 
 ## Next action (resume here)
+0. Soydan'a sorulacak (cevap bekliyor): 2c-3 için önce kısa plan mı sunulsun, yoksa 2c-1/2c-2 düzeniyle (testler önce, kışlık yazar, ana oturum doğrular) doğrudan mı başlansın? m2 dalı GitHub'a push'lanmadı (origin'in 3 commit önünde); push serbest, yapılabilir.
 1. Aşama 2c-3 (yeni migration 20260101000350): process_day_closures, enqueue_morning_reminders, refresh_cover_tokens, cron işleri; T-GR-003/005/008 testleri; sim_30_days.sql içindeki "processor stand-in" satırlarını gerçek işlemciyle değiştir.
 2. Edge Function'da MUTLAKA (DECISIONS "Sinan"): delete-account p_uid JWT'den, fotoğraflar silinir; gönderim kira süresi aşılınca sent_at işaretlemesin.
-3. Umut (verifier) + altan (code-reviewer) 2a–2c'yi birlikte doğrulasın; sonra m2'yi main'e birleştir, push et.
+3. 2c-3 bitince Umut + altan 2c-3'ü (ve 0310 düzeltmelerini) doğrulasın; sonra m2'yi main'e birleştir, push et. (2a–2c için Umut/altan turu YAPILDI.)
+3b. Açık bilgi: iki oturumlu yarış testi (aynı anda check-in, davet kabul/yenile) pgTAP'le yazılamıyor; ileride ayrı test gerekir. Push metinleri sunucuda İngilizce, yerelleştirme tasarlanmadı.
 4. Sözleşme notları: accept_invite/peek_invite geçersiz kodda {"error":"ERR_INVITE_INVALID"} döner. submit_checkin cevabında bonus_xp ve replayed var. get_home_state couple'sız kullanıcıda hata vermez (blokları null). Memory cursor created_at'tır, sayfa aynı zamanlı satırları bölmez (DECISIONS M2c-2).
 
 ## Blockers / approvals needed
