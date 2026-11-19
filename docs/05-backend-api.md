@@ -52,6 +52,8 @@ Types: `uuid`, `date`, `text`, `jsonb`. All return `jsonb` unless noted. JSON ke
 6. Events: `partner_joined`. Push `partner_joined` to the owner.
 7. Create today's `couple_days` row if missing.
 
+**Failure convention (DECISIONS 2026-11-19):** for an unknown, expired or used code, `accept_invite` and `peek_invite` do NOT raise; they return `{"error":"ERR_INVITE_INVALID"}` so the failed attempt stays recorded in `invite_attempts` (a raise would roll it back). All other errors in this section still raise.
+
 ### 1.3b `peek_invite(p_code text)` → `{inviter_name, expires_at}`
 Read-only preview used by the join screen and invite deep links. Same normalization and rate limiting as `accept_invite` (failed lookups are logged to `invite_attempts`), returns `ERR_INVITE_INVALID` for unknown/expired/used codes and `ERR_INVITE_OWN` for the caller's own invite. Never returns the couple id.
 

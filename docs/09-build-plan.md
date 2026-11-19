@@ -22,9 +22,9 @@
 
 ## M1 — Database part 1 (accounts, couples, goals)
 **Docs:** 02, 03 §1/§7, 05 §0–1.1–1.3, 1.5–1.8, 1.13, 1.16.
-- [ ] Test harness: `supabase/tests/helpers.sql` (`tests.make_user(tz)`, `tests.act_as(uid)`, `public.app_now()` override per 02 §5). 
-- [ ] Migration `…0200_functions_core.sql` part A: `app_now()`, `is_couple_member`-based helpers already exist; implement `create_couple`, `regenerate_invite`, `peek_invite`, `accept_invite`, `create_goal`, `update_goal`, `archive_goal`, `reorder_goals`, `rename_creature`, `update_timezone`, `user_has_plus`, `couple_has_plus`.
-- [ ] pgTAP: invites (valid, expired, used, own, rate-limited), one-couple-per-user, goal limits Free vs Plus, personal vs shared permissions, timezone validation + cooldown.
+- [x] Test harness: `supabase/tests/00_helpers.test.sql` (`tests.make_user(tz)`, `tests.act_as(uid)`, `public.app_now()` override per 02 §5). 
+- [x] Migration `…0200_functions_core.sql` part A: `app_now()`, `is_couple_member`-based helpers already exist; implement `create_couple`, `regenerate_invite`, `peek_invite`, `accept_invite`, `create_goal`, `update_goal`, `archive_goal`, `reorder_goals`, `rename_creature`, `update_timezone`, `user_has_plus`, `couple_has_plus`.
+- [x] pgTAP: invites (valid, expired, used, own, rate-limited), one-couple-per-user, goal limits Free vs Plus, personal vs shared permissions, timezone validation + cooldown.
 **Accept:** `supabase test db` green; each function has `revoke/grant` statements.
 
 ## M2 — Game core (the heart)
