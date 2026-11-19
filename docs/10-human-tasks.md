@@ -9,7 +9,7 @@ Claude Code cannot do these. **Never block on them**: build against placeholders
 | H2 | Pick final **app name**, bundle id (`com.<you>.<app>`), invite domain | M0 | Update `project.yml` (`bundleIdPrefix`, `PRODUCT_BUNDLE_IDENTIFIER`, app group id), `AppConfig`, entitlements |
 | H3 | Create App ID with capabilities: Sign in with Apple, Push Notifications, App Groups (`group.<bundle id>`), Associated Domains | M5 | Same for the widget bundle id (App Groups) |
 | H4 | Create **APNs auth key** (.p8) → note Key ID + Team ID | M3 test, M9 | Used by `dispatch-push` |
-| H5 | Create **Sign in with Apple** key (.p8) + Services ID (for token revocation) | M9 | Optional until delete-account revocation is enabled |
+| H5 | Create **Sign in with Apple** key (.p8) + Services ID (for token revocation) | before M9 | **Required**: delete-account must revoke the Apple token (App Review 5.1.1(v)); also add "confirm with Apple" to the delete screen (04) and an error string (11) |
 | H6 | Supabase: create **two projects** (staging, production); choose region; enable Email provider (OTP, 6 digits, 10-min expiry, custom template) and Apple provider (bundle id as client id); enable `pg_cron`, `pg_net`; set Auth rate limits | M1 (local needs only Docker) | Local dev needs no account: `supabase start` |
 | H7 | RevenueCat: project, iOS app, API key (public), webhook URL + Authorization header value, entitlement `plus`, offering `default` | M11 | |
 | H8 | App Store Connect: app record, **subscription group** "Hatchling Plus", products `plus_monthly` (7.99) and `plus_yearly` (49.99 + 7-day free trial), localized names, review screenshot | M11 | Sandbox testers |

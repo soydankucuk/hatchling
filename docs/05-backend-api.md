@@ -4,7 +4,7 @@ Backend = Supabase (Postgres 15+, Auth, Storage, Realtime, Edge Functions on Den
 - **Reads:** PostgREST selects (RLS enforced) + the aggregate RPC `get_home_state`.
 - **Writes:** RPCs below only. Direct DML is revoked (see RLS migration).
 
-All RPCs are `SECURITY DEFINER`, `set search_path = public`, and begin with `v_uid := auth.uid(); if v_uid is null then raise exception 'ERR_UNAUTHENTICATED' using errcode='28000'; end if;`. Grant: `grant execute on function … to authenticated;` (default privileges already revoke from public/anon).
+All RPCs are `SECURITY DEFINER`, `set search_path = public, pg_temp`, and begin with `v_uid := auth.uid(); if v_uid is null then raise exception 'ERR_UNAUTHENTICATED' using errcode='28000'; end if;`. Privileges: `revoke all on function … from public, anon, authenticated; grant execute on function … to authenticated;` (default privileges close new functions, but be explicit; internal functions get no `authenticated` grant).
 
 ## 0. Error contract
 
@@ -92,7 +92,7 @@ Algorithm (single transaction, `SELECT … FOR UPDATE` on the couple row to seri
 ### 1.12 `use_cover_token(p_day date)` → `{day, tokens_left}` — GR-032.
 ### 1.13 `rename_creature(p_name text)` → `{creature}` — either member; trims; 1–20 chars; strip control chars.
 ### 1.14 `pause_couple(p_days int)` / `resume_couple()` → `{couple}` — GR-055. Requires `active` or `solo`/`pending`.
-### 1.15 `archive_couple()` → `{ok:true}` — sets status `archived`, `archived_at`, `left_at = now()` on both members, event `retired`, cancels unsent `push_outbox` rows for both users about this couple. Both members keep read access to history. Either member can call it.
+### 1.15 `archive_couple()` → `{ok:true}` — sets status `archived`, `archived_at`, `left_at = app_now()` on both members, event `retired`, and `delete from push_outbox where couple_id = X and sent_at is null` (`enqueue_push` takes `p_couple_id`). Both members keep read access to history. Either member can call it.
 ### 1.16 `update_timezone(p_tz text)` → `{timezone}` — GR-005.
 ### 1.17 `get_memory(p_cursor timestamptz default null, p_limit int default 30)` → `{items, next_cursor}`
 Union of `couple_events` and proof check-ins (RLS-aware via `can_view_since`), newest first. Item shape: `{kind:'event'|'proof', id, created_at, day, event_type?, payload?, checkin?:{goal_title, emoji, user_id, proof_path, note}}`. Cursor pagination on `created_at`.
@@ -104,7 +104,8 @@ Also supports archived couples via `get_memory_for_couple(p_couple_id uuid, …)
 - `process_day_closures()` — cron, see §3.
 - `recompute_streak(p_couple_id uuid)` — GR-035.
 - `apply_stage_logic(p_couple_id uuid)` — GR-020..022.
-- `enqueue_push(p_user uuid, p_type text, p_title text, p_body text, p_payload jsonb, p_collapse text, p_dedupe text)` — applies GR-080..084 (cap, quiet hours → `send_after`, opt-outs, dedupe via unique index with `ON CONFLICT DO NOTHING`).
+- `app_now()`, `game_rules()`, `local_day(uid)`, `day_window(couple, day)`, `prepare_account_deletion(uid)`, `claim_push_batch(limit, lease_seconds)` — exist since 0150 (service role only, except `app_now`).
+- `enqueue_push(p_user uuid, p_couple_id uuid, p_type text, p_title text, p_body text, p_payload jsonb, p_collapse text, p_dedupe text)` — applies GR-080..084 (cap, quiet hours → `send_after`, opt-outs, dedupe via unique index with `ON CONFLICT DO NOTHING`).
 - `user_has_plus(uid)` / `couple_has_plus(cid)` — GR-060.
 - `refresh_cover_tokens()` — GR-033, called by the processor.
 
@@ -162,7 +163,7 @@ refresh_cover_tokens()
 for each couple c where status in ('pending','active','solo'):
     members := present members of c
     # 1. Ensure rows exist for every day from c.last_processed_day+1 up to "yesterday of the latest-tz member"
-    for D in missing days: insert couple_days(D) with status = paused if D inside any pause window else 'open'; compute closes_at/rescue_ends_at (GR-004)
+    for D in missing days (up to last_closable_day, GR-004/K3): insert couple_days(D) with status = paused if D inside any pause window else 'open'; (closes_at, rescue_ends_at) = day_window(c.id, D)
     # 2. Transition by time
     for each row r with status='open' and now() >= r.closes_at:
         if r is complete -> (already complete)            # defensive
@@ -171,7 +172,7 @@ for each couple c where status in ('pending','active','solo'):
     for each row r with status='partial_rescuable' and now() >= r.rescue_ends_at: -> 'missed'
     # 3. After any change: recompute_streak(c.id); apply sleep rule (GR-050)
     # 4. Advance last_processed_day = newest day whose status is terminal (complete, covered, missed, paused)
-    # 5. If paused_until < today (caller tz of owner): clear paused_until, event resumed
+    # 5. If last_closable_day >= paused_until: clear paused_until, event resumed (no owner timezone)
 ```
 Must be idempotent and safe to run concurrently (use `FOR UPDATE SKIP LOCKED` on couples). Process in batches (≤200 couples per run) ordered by `last_processed_day`.
 
@@ -182,10 +183,10 @@ For each profile with `notif_morning_enabled`, an open couple that is not paused
 
 ### 4.1 `dispatch-push` (invoked every minute by cron; also invoked directly after high-priority enqueue if desired)
 - Auth: require header `Authorization: Bearer <service role key>`; else 401.
-- Select up to 100 rows `from push_outbox where sent_at is null and attempts < 5 and send_after <= now() order by id for update skip locked`.
+- Call `rpc('claim_push_batch', {p_limit: 100, p_lease_seconds: 120})` (service role). It leases rows (`claimed_until`, `attempts+1`) and returns each row with the user's device tokens; the lease must be longer than the 60 s cron interval. Expired leases are claimed again; `attempts = 5` rows are dead and purged after 30 days.
 - For each row load the user's `device_tokens`. For each token send an APNs HTTP/2 request: `POST https://api.push.apple.com/3/device/{token}` (use `api.sandbox.push.apple.com` when `environment='sandbox'`), headers `authorization: bearer <JWT>`, `apns-topic: <APNS_BUNDLE_ID>`, `apns-push-type: alert`, `apns-priority: 10` (5 for `morning_reminder`), `apns-collapse-id`. JWT is ES256 signed with the `.p8` key (`APNS_KEY_ID`, `APNS_TEAM_ID`), cached for ≤ 50 minutes.
 - Body: `{"aps":{"alert":{"title":…,"body":…},"sound":"default","thread-id":"<couple-or-type>","mutable-content":1,"content-available":1},"hatchling":{"type":…,"deeplink":"hatchling://home", …payload}}`.
-- Response handling: 200 → mark `sent_at`; `410` or `400 BadDeviceToken` → delete the token; other 4xx/5xx → `attempts+1`, `last_error`.
+- Response handling: 200 → set `sent_at`, `claimed_until = null`; `410` or `400 BadDeviceToken` → delete the token; other 4xx/5xx → `last_error`, `claimed_until = null` (attempts already counted by the claim).
 - Silent refresh push (for widgets): when a partner's check-in occurs, ALSO send a `content-available:1` background push (`apns-push-type: background`, `apns-priority: 5`) with `{"hatchling":{"type":"refresh"}}`; the app refreshes `get_home_state` and reloads widget timelines (see 06).
 
 ### 4.2 `revenuecat-webhook`
@@ -197,8 +198,8 @@ For each profile with `notif_morning_enabled`, an open couple that is not paused
 - Return 200 for handled/ignored events, 5xx only for transient failures (RevenueCat retries).
 
 ### 4.3 `delete-account`
-- Auth: user JWT. Steps: (1) if the user's couple is `active`, convert it to `solo` for the partner (status `solo`) rather than deleting shared data; if the user was alone, archive it; (2) delete the user's proof photos from storage (list `proofs/{couple_id}/{user_id}/`); (3) delete `device_tokens`; (4) if the user signed in with Apple, revoke the Apple refresh token (Apple requirement) when `APPLE_CLIENT_SECRET_*` env vars are configured; (5) `auth.admin.deleteUser(uid)` (cascades to profile and owned rows); (6) respond `{ok:true}`. Wrap steps so partial failure is retryable (idempotent).
-- The partner's goals/check-ins authored by the deleted user disappear via `on delete cascade`; the couple history from the partner's view loses that user's check-ins (documented in privacy policy).
+- Auth: user JWT. Steps: (1) `rpc('prepare_account_deletion', {p_uid})`: an `active` couple becomes `solo` for the partner, a couple left without members is archived, unused invites expire, unsent pushes are removed; (2) delete the user's proof photos from storage (list `proofs/{couple_id}/{user_id}/`); (3) delete `device_tokens`; (4) if the user has an Apple identity, revoking the Apple token is REQUIRED (App Review): the body is `{ apple_authorization_code?: string }`; without a code, respond `400 ERR_APPLE_REAUTH_REQUIRED`; exchange the code at `appleid.apple.com/auth/token`, then call `auth/revoke` (client_secret = ES256 JWT from `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, client_id = bundle id); if revoke fails the user is NOT deleted (`invalid_grant` -> `ERR_APPLE_REAUTH_REQUIRED`, transient -> 503); production fails fast when the Apple env is missing, local uses a mock. Order: prepare -> Apple revoke -> photos -> `deleteUser`; (5) `auth.admin.deleteUser(uid)` (cascades to profile and owned rows); (6) respond `{ok:true}`. Wrap steps so partial failure is retryable (idempotent).
+- The partner's goals/check-ins authored by the deleted user disappear via `on delete cascade`; `couple_days.done_user_ids` keeps the old id, so "complete" is checked against `done_user_ids ∩ current members`; the couple history from the partner's view loses that user's check-ins (documented in privacy policy).
 
 ### 4.4 `export-data`
 - Auth: user JWT. Returns a JSON bundle (`profile`, `couple`, `goals`, `checkins` authored by user, `events`) and signed URLs (1 h) for the user's proof photos. Rate-limit 3/day/user.
@@ -207,4 +208,4 @@ For each profile with `notif_morning_enabled`, an open couple that is not paused
 One channel `couple:{couple_id}` listening to `postgres_changes` on `goal_checkins`, `couple_days`, `creatures`, `nudges`, `goals`, `couple_events` with filter `couple_id=eq.{id}` (nudges: `to_user=eq.{uid}`). On any event the client re-fetches `get_home_state` (debounced 400 ms). Unsubscribe on background.
 
 ## 6. Environment variables / secrets
-See `10-human-tasks.md`. Edge Functions read: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_PRIVATE_KEY`, `REVENUECAT_WEBHOOK_AUTH`, optional `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`.
+See `10-human-tasks.md`. Edge Functions read: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_PRIVATE_KEY`, `REVENUECAT_WEBHOOK_AUTH`, required in production `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`.

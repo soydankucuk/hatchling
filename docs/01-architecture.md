@@ -87,7 +87,7 @@ hatchling/
 ### 3.4 Offline strategy
 - Online-first. `HomeStore` persists the last `HomeState` JSON to disk and shows it with an "Offline — showing last update" banner when requests fail.
 - **Check-ins are queued.** `CheckinQueue` persists pending check-ins (`id` = client UUID, goal id, verification, note, proof local file URL, enqueue time, `for_yesterday`) in Application Support. It flushes on app foreground, network regain (`NWPathMonitor`), and after each enqueue. Retry with exponential backoff (2 s, 4 s … max 5 min). Non-retryable server errors (`ERR_VALIDATION`, `ERR_GOAL_NOT_FOUND`, `ERR_GOAL_NOT_SCHEDULED`, `ERR_ALREADY_CHECKED_IN`, `ERR_LATE_WINDOW_CLOSED`) drop the item and show a toast. Because the server is idempotent on `checkin_id`, retries are safe.
-- Proof photos upload to Storage FIRST (path `{couple_id}/{user_id}/{checkin_id}.jpg`, `upsert=true`), then call `submit_checkin`. Both steps are inside one queue item; the upload step is skipped if already done.
+- Proof photos upload to Storage FIRST (path `{couple_id}/{user_id}/{checkin_id}.jpg`, `upsert=false`; a 409/Duplicate response counts as success because the path contains the `checkin_id`, so the same name is always the same photo), then call `submit_checkin`. Both steps are inside one queue item; the upload step is skipped if already done. Storage has no UPDATE policy on purpose (a shared photo must not be replaced).
 
 ### 3.5 Realtime
 `CoupleRealtime` subscribes when the app is active and a couple exists (see 05 §5). Debounced re-fetch of `get_home_state`. Unsubscribes on `scenePhase != .active`.

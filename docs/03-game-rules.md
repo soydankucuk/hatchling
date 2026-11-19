@@ -12,13 +12,14 @@ Terminology: see `00-product-brief.md` glossary. Rule IDs (`GR-xxx`) are referen
 
 **GR-002 — Couple day.** A *couple day* is identified by a calendar date label `D`. It is **complete** when BOTH members each have at least one check-in with `local_day = D` (each in their *own* local calendar). This is what makes long-distance couples across time zones work: partner A completing Nov 20 in Istanbul and partner B completing Nov 20 in New York is one complete couple day.
 
-**GR-003 — Late check-in window.** A user may check in for *yesterday's* local date only while their local clock is before `03:00` (`grace_hours`). The client passes `for_yesterday = true`; the server verifies the window and rejects with `ERR_LATE_WINDOW_CLOSED` otherwise.
+**GR-003 — Late check-in window.** A user may check in for *yesterday's* local date only until the same instant that closes yesterday for that user: local `(D+1) 00:00 + grace_hours` (K1; on DST nights this can differ from a plain "local clock before 03:00" by one hour). The client passes `for_yesterday = true`; the server verifies the window and rejects with `ERR_LATE_WINDOW_CLOSED` otherwise.
 
 **GR-004 — `closes_at`.** When a `couple_days` row is created:
 ```
-closes_at      = max over members m of ( ((D + 1)::timestamp AT TIME ZONE m.timezone) ) + grace_hours
-rescue_ends_at = closes_at + rescue_hours
+closes_at      = max over members m of ( ((D + 1)::timestamp + grace_hours * interval '1 hour') AT TIME ZONE m.timezone )
+rescue_ends_at = closes_at + rescue_hours   -- real hours
 ```
+Computed in one place: `public.day_window(couple_id, D)`; the member set is the open members when the row is created. The user's local date is `public.local_day(uid)`. On `accept_invite`, `closes_at`/`rescue_ends_at` of the couple's `open` days are recomputed with the new member set, forward only (`greatest`) (K4). The processor creates missing days up to `last_closable_day = min over members of (local date) - 1` (K3); "owner timezone" is never used.
 (`(D+1)::timestamp AT TIME ZONE tz` yields the instant local midnight begins in `tz`.) For one-member couples use that member's timezone only.
 
 Worked example (use as a pgTAP golden test): members in `Europe/Istanbul` (UTC+3) and `America/New_York` (UTC−5, Nov). Day `2026-11-20`:
@@ -63,7 +64,7 @@ Thresholds (cumulative XP, config `stage_thresholds`): stage 1 @ 50, stage 2 @ 2
 | 3 | Buddy | large blob + ears + tail | 700 XP |
 | 4 | Guardian | large + aura | 1800 XP, **Plus only** |
 
-**GR-020 — Stage computation.** After every XP change: `target = highest stage whose threshold ≤ xp`. If the couple has no Plus member (GR-060) cap at `free_max_stage` (3). XP keeps accumulating beyond the cap; stage 4 is granted retroactively when Plus becomes active (`apply_plus_stage_cap(couple_id)` is called by the RevenueCat webhook path and by `submit_checkin`).
+**GR-020 — Stage computation.** After every XP change: `target = highest stage whose threshold ≤ xp`. If the couple has no Plus member (GR-060) cap at `free_max_stage` (3). XP keeps accumulating beyond the cap; stage 4 is granted retroactively when Plus becomes active (`apply_stage_logic(couple_id)` is called by the RevenueCat webhook path and by `submit_checkin`; the stage never decreases (GR-015), so it stays 4 after Plus ends).
 
 **GR-021 — Hatch.** Stage 0→1 inserts event `hatched`, sets `creatures.hatched_at`, enqueues push `hatched` to both members. Creature `name` is NULL until a member names it (`rename_creature`). The client shows a naming prompt if `stage >= 1 and name is null`.
 
@@ -81,7 +82,7 @@ States (`day_status`): `open` → `complete` | `partial_rescuable` → `covered`
 
 **GR-032 — Cover (rescue).** When `closes_at` passes and the day is not complete, but exactly one member of an `active` couple has checked in, status becomes `partial_rescuable` for `rescue_hours`. During that window the member who DID check in may call `use_cover_token(D)`: requires `cover_tokens > 0`; sets status `covered`, `covered_by = caller`, decrements the caller's tokens, emits event `covered`, `recompute_streak`, wakes creature. No XP bonus. The member who did NOT check in cannot cover (the rescue is a gift from the partner).
 
-**GR-033 — Cover token budget.** Each member has up to `cover_tokens_per_month` (2) tokens, refilled to 2 on the first processor run in a new UTC month (`cover_tokens_reset_on`). Unused tokens do not stack beyond 2.
+**GR-033 — Cover token budget.** Each member has up to `cover_tokens_per_month` (2) tokens, set to `cover_tokens_per_month` on the first processor run in a new UTC month (`cover_tokens_reset_on`; the column has no default, the writer functions read the config). Unused tokens do not stack.
 
 **GR-034 — Missed.** A day becomes `missed` when: (a) `closes_at` passed and nobody (or, for solo couples, the single member) checked in; or (b) `partial_rescuable` and `rescue_ends_at` passed.
 
@@ -100,7 +101,7 @@ States (`day_status`): `open` → `complete` | `partial_rescuable` → `covered`
 
 ## 6. Pause (break mode)
 
-**GR-055 — Pause.** `pause_couple(days)` with `1 ≤ days ≤ pause.max_days (14)`; at most `pause.max_per_90_days (3)` pauses starting in the trailing 90 days (`ERR_PAUSE_LIMIT`). Only one active pause at a time. Sets `couples.paused_until = today_of_caller + days` and inserts `couple_pauses`. Days in the pause window are `paused`; no missed days accrue; no engagement pushes are sent to either member. Check-ins are still allowed (and earn XP) during a pause. `resume_couple()` ends it early. Event `paused` / `resumed`.
+**GR-055 — Pause.** `pause_couple(days)` with `1 ≤ days ≤ pause.max_days (14)`; at most `pause.max_per_90_days (3)` pauses starting in the trailing 90 days (`ERR_PAUSE_LIMIT`). Only one active pause at a time. "N days" includes today: `starts_on` = caller's local today, `ends_on = starts_on + days - 1`, `paused_until = ends_on`. Sets `couples.paused_until` and inserts `couple_pauses`. Days with `starts_on ≤ D ≤ ends_on` are `paused` (today's row: `open` becomes `paused`, `complete` stays); the pause ends automatically once `last_closable_day ≥ ends_on` (event `resumed`); no missed days accrue; no engagement pushes are sent to either member. Check-ins are still allowed (and earn XP) during a pause. `resume_couple()` ends it early. Event `paused` / `resumed`.
 
 ---
 
